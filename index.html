@@ -1,0 +1,765 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes">
+    <title>大学城美食地图 · 学生觅食指南</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <style>
+        body {
+            background: linear-gradient(135deg, #fff5eb 0%, #ffe8d6 50%, #ffd4c4 100%);
+            background-attachment: fixed;
+        }
+        body::before {
+            content: '';
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            background-image: 
+                radial-gradient(circle at 20% 30%, rgba(255, 107, 53, 0.05) 0%, transparent 50%),
+                radial-gradient(circle at 80% 70%, rgba(255, 159, 64, 0.05) 0%, transparent 50%);
+            pointer-events: none;
+            z-index: 0;
+        }
+        .nav-tab {
+            transition: all 0.3s ease;
+        }
+        .nav-tab.active {
+            color: #ff6b35;
+        }
+        .nav-tab.active i {
+            transform: scale(1.1);
+        }
+        .restaurant-card, .review-card, .dish-card {
+            transition: all 0.2s ease;
+        }
+        .restaurant-card:active, .dish-card:active {
+            transform: scale(0.98);
+        }
+        .category-item {
+            transition: all 0.2s ease;
+        }
+        .category-item:active {
+            transform: scale(0.95);
+        }
+        .map-container {
+            background: linear-gradient(135deg, #e8f5e9 0%, #c8e6c9 50%, #a5d6a7 100%);
+            position: relative;
+            overflow: hidden;
+        }
+        .map-road {
+            position: absolute;
+            background: #fff;
+            opacity: 0.6;
+        }
+        .map-marker-pin {
+            animation: bounce 2s infinite;
+        }
+        @keyframes bounce {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-5px); }
+        }
+        .modal-overlay {
+            background: rgba(0,0,0,0.5);
+            backdrop-filter: blur(4px);
+        }
+        .slide-up {
+            animation: slideUp 0.3s ease;
+        }
+        @keyframes slideUp {
+            from { transform: translateY(100%); }
+            to { transform: translateY(0); }
+        }
+        .close-btn {
+            cursor: pointer;
+            z-index: 10;
+        }
+        .close-btn:hover {
+            color: #ff6b35;
+        }
+    </style>
+</head>
+<body class="flex items-start justify-center min-h-screen">
+    <div class="w-full max-w-md bg-white/95 backdrop-blur-sm shadow-xl rounded-2xl my-4 mx-3 overflow-hidden border border-orange-100 relative z-10 flex flex-col" style="height: calc(100vh - 2rem); max-height: 800px;">
+        
+        <!-- 美食地图页面 -->
+        <div id="page-map" class="page-content flex-1 overflow-y-auto">
+            <div class="px-5 pt-6 pb-3 border-b border-orange-50">
+                <div class="flex items-center justify-between">
+                    <h1 class="text-xl font-bold text-gray-800 flex items-center gap-2">
+                        <i class="fa-solid fa-utensils text-orange-500"></i>
+                        大学城美食地图
+                    </h1>
+                    <span class="bg-gradient-to-r from-orange-100 to-amber-100 text-orange-700 text-xs px-3 py-1 rounded-full font-medium">学生专享</span>
+                </div>
+            </div>
+
+            <!-- 大学选择器 -->
+            <div id="university-filter" class="flex flex-wrap gap-2 px-5 pt-4 pb-3"></div>
+
+            <!-- 真实地图 -->
+            <div class="px-5 pb-2">
+                <div class="map-container rounded-xl h-36 relative border border-green-200 shadow-inner">
+                    <div class="map-road" style="width: 100%; height: 6px; top: 50%; left: 0;"></div>
+                    <div class="map-road" style="width: 6px; height: 100%; top: 0; left: 30%;"></div>
+                    <div class="map-road" style="width: 6px; height: 100%; top: 0; left: 70%;"></div>
+                    <div class="map-road" style="width: 60%; height: 4px; top: 25%; left: 20%;"></div>
+                    <div class="map-road" style="width: 50%; height: 4px; top: 75%; left: 25%;"></div>
+                    
+                    <div id="map-markers"></div>
+                    
+                    <div class="absolute top-2 left-2 bg-white/90 px-2 py-1 rounded-full text-xs text-gray-600 shadow-sm flex items-center gap-1">
+                        <i class="fa-solid fa-location-dot text-blue-500"></i>
+                        <span id="current-university-name">师范大学</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 菜系分类排行 -->
+            <div class="px-5 pt-3 pb-2">
+                <h3 class="text-sm font-semibold text-gray-700 mb-2 flex items-center gap-2">
+                    <i class="fa-solid fa-fire text-red-500"></i> 菜系排行
+                </h3>
+                <div id="category-list" class="flex gap-2 overflow-x-auto pb-2"></div>
+            </div>
+
+            <!-- 附近推荐 -->
+            <div class="flex items-center justify-between px-5 pt-2 pb-2">
+                <div class="flex items-center gap-2">
+                    <h2 class="text-sm font-semibold text-gray-700">附近推荐</h2>
+                    <span id="restaurant-count" class="bg-orange-100 text-orange-600 text-xs px-2 py-0.5 rounded-full">0家</span>
+                </div>
+                <div class="flex gap-3 text-gray-400 text-sm">
+                    <i class="fa-solid fa-arrow-up-wide-short cursor-pointer hover:text-orange-500"></i>
+                    <i class="fa-solid fa-sliders cursor-pointer hover:text-orange-500"></i>
+                </div>
+            </div>
+
+            <div id="restaurant-list" class="px-5 pb-4 space-y-3"></div>
+        </div>
+
+        <!-- 美食+页面 -->
+        <div id="page-discuss" class="page-content hidden flex-1 overflow-y-auto">
+            <div class="px-5 pt-6 pb-3 border-b border-orange-50">
+                <h1 class="text-xl font-bold text-gray-800 flex items-center gap-2">
+                    <i class="fa-solid fa-fire text-red-500"></i>
+                    美食+
+                </h1>
+                <p class="text-xs text-gray-500 mt-1">同学们的真实评价 · 吃货避雷指南</p>
+            </div>
+
+            <div class="flex gap-2 px-5 pt-4 pb-3">
+                <button id="tab-good" class="flex-1 py-2 px-3 rounded-xl text-sm font-semibold bg-gradient-to-r from-red-500 to-orange-500 text-white shadow-md flex items-center justify-center gap-1">
+                    <i class="fa-solid fa-heart"></i> 豪赤榜
+                </button>
+                <button id="tab-bad" class="flex-1 py-2 px-3 rounded-xl text-sm font-semibold bg-gray-100 text-gray-600 flex items-center justify-center gap-1">
+                    <i class="fa-solid fa-skull-crossbones"></i> 呕呕榜
+                </button>
+            </div>
+
+            <div id="good-list" class="px-5 pb-4 space-y-3"></div>
+            <div id="bad-list" class="px-5 pb-4 space-y-3 hidden"></div>
+        </div>
+
+        <!-- 我的页面 -->
+        <div id="page-profile" class="page-content hidden flex-1 overflow-y-auto">
+            <div class="px-5 pt-6 pb-4 border-b border-orange-50">
+                <div id="login-section" class="text-center">
+                    <div class="w-20 h-20 bg-gradient-to-br from-orange-100 to-amber-100 rounded-full mx-auto flex items-center justify-center mb-3">
+                        <i class="fa-solid fa-user text-3xl text-orange-400"></i>
+                    </div>
+                    <button id="login-btn" class="bg-gradient-to-r from-orange-500 to-red-500 text-white px-6 py-2 rounded-full text-sm font-medium shadow-md">
+                        登录 / 注册
+                    </button>
+                    <p class="text-xs text-gray-400 mt-2">登录后享受更多权益</p>
+                </div>
+                <div id="user-section" class="hidden text-center">
+                    <div class="w-20 h-20 bg-gradient-to-br from-orange-400 to-red-400 rounded-full mx-auto flex items-center justify-center mb-3">
+                        <i class="fa-solid fa-user text-3xl text-white"></i>
+                    </div>
+                    <h3 class="font-semibold text-gray-800">美食达人</h3>
+                    <p class="text-xs text-gray-500">ID: 88866688</p>
+                </div>
+            </div>
+
+            <div class="px-5 py-4">
+                <div class="grid grid-cols-4 gap-4 text-center mb-4">
+                    <div class="cursor-pointer">
+                        <div class="text-lg font-bold text-orange-500">12</div>
+                        <div class="text-xs text-gray-500">收藏</div>
+                    </div>
+                    <div class="cursor-pointer">
+                        <div class="text-lg font-bold text-orange-500">8</div>
+                        <div class="text-xs text-gray-500">足迹</div>
+                    </div>
+                    <div class="cursor-pointer">
+                        <div class="text-lg font-bold text-orange-500">5</div>
+                        <div class="text-xs text-gray-500">评价</div>
+                    </div>
+                    <div class="cursor-pointer">
+                        <div class="text-lg font-bold text-orange-500">3</div>
+                        <div class="text-xs text-gray-500">优惠券</div>
+                    </div>
+                </div>
+
+                <div class="space-y-2">
+                    <div class="flex items-center justify-between p-3 bg-orange-50 rounded-xl cursor-pointer">
+                        <div class="flex items-center gap-3">
+                            <i class="fa-solid fa-heart text-red-400"></i>
+                            <span class="text-sm text-gray-700">我的收藏</span>
+                        </div>
+                        <i class="fa-solid fa-chevron-right text-gray-400 text-xs"></i>
+                    </div>
+                    <div class="flex items-center justify-between p-3 bg-orange-50 rounded-xl cursor-pointer">
+                        <div class="flex items-center gap-3">
+                            <i class="fa-solid fa-clock-rotate-left text-blue-400"></i>
+                            <span class="text-sm text-gray-700">浏览历史</span>
+                        </div>
+                        <i class="fa-solid fa-chevron-right text-gray-400 text-xs"></i>
+                    </div>
+                    <div class="flex items-center justify-between p-3 bg-orange-50 rounded-xl cursor-pointer">
+                        <div class="flex items-center gap-3">
+                            <i class="fa-solid fa-ticket text-green-400"></i>
+                            <span class="text-sm text-gray-700">我的优惠券</span>
+                        </div>
+                        <i class="fa-solid fa-chevron-right text-gray-400 text-xs"></i>
+                    </div>
+                    <div class="flex items-center justify-between p-3 bg-orange-50 rounded-xl cursor-pointer">
+                        <div class="flex items-center gap-3">
+                            <i class="fa-solid fa-gear text-gray-400"></i>
+                            <span class="text-sm text-gray-700">设置</span>
+                        </div>
+                        <i class="fa-solid fa-chevron-right text-gray-400 text-xs"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 底部导航栏 - 在手机框架内部 -->
+        <div class="bg-white border-t border-gray-100 shadow-inner flex-shrink-0">
+            <div class="flex">
+                <button id="nav-map" class="nav-tab active flex-1 py-3 flex flex-col items-center gap-1">
+                    <i class="fa-solid fa-map-location-dot text-lg"></i>
+                    <span class="text-xs">美食地图</span>
+                </button>
+                <button id="nav-discuss" class="nav-tab flex-1 py-3 flex flex-col items-center gap-1 text-gray-400">
+                    <i class="fa-solid fa-comments text-lg"></i>
+                    <span class="text-xs">美食+</span>
+                </button>
+                <button id="nav-profile" class="nav-tab flex-1 py-3 flex flex-col items-center gap-1 text-gray-400">
+                    <i class="fa-solid fa-user text-lg"></i>
+                    <span class="text-xs">我的</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 餐厅详情弹窗 -->
+    <div id="restaurant-modal" class="fixed inset-0 z-50 hidden">
+        <div class="modal-overlay absolute inset-0" id="modal-overlay"></div>
+        <div class="absolute bottom-0 left-0 right-0 bg-white rounded-t-3xl max-h-[85vh] overflow-y-auto slide-up">
+            <div class="sticky top-0 bg-white px-5 py-4 border-b border-gray-100 flex items-center justify-between z-10">
+                <h2 id="modal-restaurant-name" class="font-bold text-lg text-gray-800"></h2>
+                <button id="close-modal-btn" class="close-btn text-gray-400 p-2 -mr-2">
+                    <i class="fa-solid fa-xmark text-xl"></i>
+                </button>
+            </div>
+            <div class="px-5 py-4">
+                <div class="flex items-center gap-4 mb-4">
+                    <div id="modal-rating" class="flex items-center gap-1"></div>
+                    <span id="modal-category" class="text-sm text-gray-500"></span>
+                    <span id="modal-distance" class="text-sm text-gray-500"></span>
+                </div>
+                <div class="flex gap-2 mb-4">
+                    <span id="modal-discount" class="hidden bg-red-100 text-red-600 text-xs px-2 py-1 rounded-full"></span>
+                    <span id="modal-tags" class="bg-orange-50 text-orange-600 text-xs px-2 py-1 rounded-full"></span>
+                </div>
+                
+                <h3 class="font-semibold text-gray-800 mb-3 flex items-center gap-2">
+                    <i class="fa-solid fa-bowl-food text-orange-500"></i> 菜品列表
+                </h3>
+                <div id="dish-list" class="space-y-3 mb-4"></div>
+                
+                <div class="bg-orange-50 rounded-xl p-3 mb-4">
+                    <div class="flex items-center justify-between">
+                        <span class="text-sm text-gray-600">已选菜品热量</span>
+                        <span id="total-calories" class="font-bold text-orange-600">0 千卡</span>
+                    </div>
+                </div>
+                
+                <a id="meituan-link" href="#" target="_blank" class="block w-full bg-gradient-to-r from-orange-500 to-red-500 text-white text-center py-3 rounded-xl font-medium shadow-md">
+                    <i class="fa-solid fa-cart-shopping mr-2"></i>去美团点餐
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        (function() {
+            const universities = ['师范大学', '理工大学', '财经大学', '农业大学'];
+            
+            const categories = [
+                { name: '东北菜', icon: 'fa-bowl-food', color: 'from-red-400 to-red-500', items: ['锅包肉', '地三鲜', '酸菜白肉', '小鸡炖蘑菇', '猪肉炖粉条'] },
+                { name: '粤菜', icon: 'fa-fish', color: 'from-blue-400 to-blue-500', items: ['白切鸡', '烧鹅', '虾饺', '肠粉', '叉烧'] },
+                { name: '川菜', icon: 'fa-pepper-hot', color: 'from-red-500 to-orange-500', items: ['麻婆豆腐', '宫保鸡丁', '水煮鱼', '回锅肉', '夫妻肺片'] },
+                { name: '徽菜', icon: 'fa-drumstick-bite', color: 'from-amber-400 to-amber-500', items: ['臭鳜鱼', '毛豆腐', '徽州丸子', '一品锅', '红烧肉'] },
+                { name: '湘菜', icon: 'fa-fire-burner', color: 'from-orange-500 to-red-500', items: ['剁椒鱼头', '小炒肉', '辣椒炒肉', '口味虾', '臭豆腐'] },
+                { name: '鲁菜', icon: 'fa-utensils', color: 'from-yellow-500 to-orange-500', items: ['糖醋鲤鱼', '九转大肠', '葱烧海参', '油焖大虾', '四喜丸子'] },
+                { name: '苏菜', icon: 'fa-leaf', color: 'from-green-400 to-teal-500', items: ['松鼠桂鱼', '狮子头', '盐水鸭', '大煮干丝', '蟹粉狮子头'] },
+                { name: '浙菜', icon: 'fa-seedling', color: 'from-emerald-400 to-green-500', items: ['西湖醋鱼', '东坡肉', '龙井虾仁', '叫化鸡', '宋嫂鱼羹'] },
+                { name: '日料', icon: 'fa-shrimp', color: 'from-pink-400 to-pink-500', items: ['寿司', '刺身', '拉面', '天妇罗', '鳗鱼饭'] },
+                { name: '韩餐', icon: 'fa-bowl-rice', color: 'from-rose-400 to-red-400', items: ['石锅拌饭', '烤肉', '冷面', '部队锅', '泡菜汤'] },
+                { name: '西餐', icon: 'fa-pizza-slice', color: 'from-orange-400 to-yellow-400', items: ['牛排', '意面', '披萨', '汉堡', '沙拉'] },
+                { name: '小吃', icon: 'fa-cookie', color: 'from-yellow-400 to-orange-400', items: ['烧烤', '炸鸡', '麻辣烫', '煎饼果子', '臭豆腐'] },
+                { name: '饮品', icon: 'fa-mug-hot', color: 'from-teal-400 to-teal-500', items: ['奶茶', '咖啡', '果汁', '冰淇淋', '柠檬水'] },
+                { name: '火锅', icon: 'fa-fire', color: 'from-red-500 to-red-600', items: ['麻辣火锅', '清汤火锅', '鸳鸯锅', '菌菇锅', '番茄锅'] }
+            ];
+
+            const restaurants = [
+                { id: 1, name: '好再来麻辣烫', university: '师范大学', category: '小吃', rating: 4.3, price: 28, distance: 120, studentDiscount: true, tags: ['川味', '辣'], mapX: 25, mapY: 30 },
+                { id: 2, name: '快乐拉面', university: '师范大学', category: '日料', rating: 4.1, price: 35, distance: 80, studentDiscount: false, tags: ['汤底浓郁'], mapX: 60, mapY: 25 },
+                { id: 3, name: 'Pizza Hut', university: '师范大学', category: '西餐', rating: 4.2, price: 55, distance: 300, studentDiscount: true, tags: ['学生折扣'], mapX: 75, mapY: 60 },
+                { id: 4, name: '蜜雪冰城', university: '师范大学', category: '饮品', rating: 4.5, price: 8, distance: 50, studentDiscount: true, tags: ['冰淇淋'], mapX: 45, mapY: 70 },
+                { id: 5, name: '第一食堂', university: '理工大学', category: '东北菜', rating: 3.9, price: 15, distance: 100, studentDiscount: false, tags: ['实惠'], mapX: 30, mapY: 45 },
+                { id: 6, name: '深夜烧烤', university: '理工大学', category: '小吃', rating: 4.6, price: 60, distance: 200, studentDiscount: true, tags: ['夜宵'], mapX: 65, mapY: 55 },
+                { id: 7, name: '肯德基', university: '理工大学', category: '西餐', rating: 4.2, price: 40, distance: 400, studentDiscount: false, tags: ['炸鸡'], mapX: 80, mapY: 35 },
+                { id: 8, name: '轻食主义', university: '财经大学', category: '粤菜', rating: 4.7, price: 45, distance: 150, studentDiscount: true, tags: ['减脂'], mapX: 20, mapY: 65 },
+                { id: 9, name: '寿司物语', university: '财经大学', category: '日料', rating: 4.3, price: 68, distance: 250, studentDiscount: false, tags: ['新鲜'], mapX: 55, mapY: 40 },
+                { id: 10, name: '星巴克', university: '财经大学', category: '饮品', rating: 4.4, price: 38, distance: 180, studentDiscount: true, tags: ['学生优惠'], mapX: 40, mapY: 20 },
+                { id: 11, name: '农家小厨', university: '农业大学', category: '徽菜', rating: 4.5, price: 32, distance: 90, studentDiscount: true, tags: ['家常菜'], mapX: 70, mapY: 75 },
+                { id: 12, name: '水果捞', university: '农业大学', category: '饮品', rating: 4.2, price: 22, distance: 70, studentDiscount: false, tags: ['新鲜水果'], mapX: 35, mapY: 55 },
+                { id: 13, name: '过桥米线', university: '农业大学', category: '湘菜', rating: 4.0, price: 25, distance: 130, studentDiscount: true, tags: ['云南风味'], mapX: 50, mapY: 80 },
+                { id: 14, name: '炸鸡排', university: '农业大学', category: '小吃', rating: 4.1, price: 18, distance: 60, studentDiscount: false, tags: ['外酥里嫩'], mapX: 85, mapY: 50 }
+            ];
+
+            const dishes = {
+                1: [
+                    { name: '麻辣牛肉面', price: 18, calories: 450 },
+                    { name: '酸辣粉', price: 12, calories: 380 },
+                    { name: '毛血旺', price: 38, calories: 680 },
+                    { name: '口水鸡', price: 28, calories: 420 },
+                    { name: '担担面', price: 15, calories: 390 }
+                ],
+                2: [
+                    { name: '豚骨拉面', price: 32, calories: 520 },
+                    { name: '味噌拉面', price: 28, calories: 480 },
+                    { name: '日式煎饺', price: 18, calories: 320 },
+                    { name: '照烧鸡腿饭', price: 25, calories: 560 }
+                ],
+                3: [
+                    { name: '至尊披萨', price: 68, calories: 850 },
+                    { name: '意式肉酱面', price: 38, calories: 620 },
+                    { name: '凯撒沙拉', price: 28, calories: 280 },
+                    { name: '提拉米苏', price: 32, calories: 450 }
+                ],
+                4: [
+                    { name: '珍珠奶茶', price: 8, calories: 280 },
+                    { name: '柠檬水', price: 4, calories: 80 },
+                    { name: '冰淇淋', price: 3, calories: 180 },
+                    { name: '草莓圣代', price: 6, calories: 320 }
+                ],
+                5: [
+                    { name: '红烧肉盖饭', price: 12, calories: 680 },
+                    { name: '番茄炒蛋饭', price: 8, calories: 450 },
+                    { name: '土豆炖牛肉', price: 15, calories: 580 },
+                    { name: '酸菜白肉', price: 18, calories: 520 }
+                ],
+                6: [
+                    { name: '羊肉串(5串)', price: 25, calories: 420 },
+                    { name: '烤鸡翅', price: 18, calories: 380 },
+                    { name: '烤茄子', price: 8, calories: 150 },
+                    { name: '烤韭菜', price: 6, calories: 120 }
+                ],
+                7: [
+                    { name: '香辣鸡腿堡', price: 22, calories: 580 },
+                    { name: '原味鸡', price: 18, calories: 450 },
+                    { name: '薯条(中)', price: 12, calories: 320 },
+                    { name: '可乐(中)', price: 8, calories: 180 }
+                ],
+                8: [
+                    { name: '鸡胸肉沙拉', price: 28, calories: 280 },
+                    { name: '牛油果沙拉', price: 32, calories: 320 },
+                    { name: '糙米饭', price: 8, calories: 220 },
+                    { name: '蔬菜汤', price: 12, calories: 80 }
+                ],
+                9: [
+                    { name: '三文鱼刺身', price: 58, calories: 320 },
+                    { name: '鳗鱼饭', price: 48, calories: 580 },
+                    { name: '加州卷', price: 28, calories: 280 },
+                    { name: '味噌汤', price: 8, calories: 60 }
+                ],
+                10: [
+                    { name: '拿铁', price: 28, calories: 180 },
+                    { name: '美式咖啡', price: 22, calories: 15 },
+                    { name: '星冰乐', price: 32, calories: 380 },
+                    { name: '提拉米苏', price: 36, calories: 420 }
+                ],
+                11: [
+                    { name: '红烧肉', price: 28, calories: 680 },
+                    { name: '土豆丝', price: 12, calories: 180 },
+                    { name: '农家小炒肉', price: 22, calories: 450 },
+                    { name: '番茄蛋汤', price: 10, calories: 120 }
+                ],
+                12: [
+                    { name: '招牌水果捞', price: 18, calories: 220 },
+                    { name: '芒果西米露', price: 15, calories: 280 },
+                    { name: '酸奶水果杯', price: 12, calories: 180 },
+                    { name: '椰汁西米露', price: 12, calories: 240 }
+                ],
+                13: [
+                    { name: '过桥米线', price: 22, calories: 480 },
+                    { name: '小锅米线', price: 18, calories: 420 },
+                    { name: '凉拌米线', price: 15, calories: 350 },
+                    { name: '卤鸡脚', price: 12, calories: 180 }
+                ],
+                14: [
+                    { name: '原味鸡排', price: 15, calories: 450 },
+                    { name: '香辣鸡排', price: 16, calories: 480 },
+                    { name: '芝士鸡排', price: 18, calories: 520 },
+                    { name: '鸡排饭', price: 20, calories: 680 }
+                ]
+            };
+
+            const goodReviews = [
+                { id: 1, restaurant: '深夜烧烤', university: '理工大学', author: '吃货小王', rating: 5, content: '绝了！烤串师傅手艺一绝，羊肉串外焦里嫩，配上冰啤酒简直是夜宵天堂！', date: '2024-03-15', likes: 128 },
+                { id: 2, restaurant: '轻食主义', university: '财经大学', author: '健身达人', rating: 5, content: '减脂期救星！沙拉超级新鲜，鸡胸肉很嫩不柴，学生证打8折！', date: '2024-03-14', likes: 95 },
+                { id: 3, restaurant: '蜜雪冰城', university: '师范大学', author: '奶茶控', rating: 5, content: '便宜好喝！4块钱的柠檬水比某雪王还好喝，学生党福音', date: '2024-03-13', likes: 203 },
+                { id: 4, restaurant: '农家小厨', university: '农业大学', author: '美食家小李', rating: 5, content: '家常菜味道超正宗！红烧肉入口即化，就像妈妈做的味道', date: '2024-03-12', likes: 87 },
+                { id: 5, restaurant: '好再来麻辣烫', university: '师范大学', author: '辣妹子', rating: 4, content: '麻辣烫汤底很香，食材新鲜，推荐加宽粉和油条！', date: '2024-03-11', likes: 156 }
+            ];
+
+            const badReviews = [
+                { id: 1, restaurant: '黑暗料理店', university: '理工大学', author: '受害者小张', rating: 1, content: '避雷！食材不新鲜，吃了拉肚子三天，老板态度还差！', date: '2024-03-15', likes: 234 },
+                { id: 2, restaurant: '难吃面馆', university: '财经大学', author: '失望的吃货', rating: 1, content: '面条坨成一团，汤底像白开水，18块钱吃了个寂寞', date: '2024-03-14', likes: 189 },
+                { id: 3, restaurant: '油腻快餐', university: '农业大学', author: '健康饮食者', rating: 2, content: '油大到怀疑人生，卫生条件堪忧，看到蟑螂在桌上爬', date: '2024-03-13', likes: 167 },
+                { id: 4, restaurant: '过期奶茶店', university: '师范大学', author: '奶茶爱好者', rating: 1, content: '珍珠硬得像石头，奶茶喝起来有怪味，喝完肚子不舒服', date: '2024-03-12', likes: 145 },
+                { id: 5, restaurant: '天价小炒', university: '理工大学', author: '钱包哭泣', rating: 2, content: '一盘土豆丝28，性价比极低，学生党慎入', date: '2024-03-11', likes: 98 }
+            ];
+
+            let currentUniversity = universities[0];
+            let currentCategory = null;
+            let selectedDishes = [];
+            let isLoggedIn = false;
+
+            const universityFilter = document.getElementById('university-filter');
+            const currentUniversityName = document.getElementById('current-university-name');
+            const mapMarkers = document.getElementById('map-markers');
+            const restaurantCount = document.getElementById('restaurant-count');
+            const restaurantList = document.getElementById('restaurant-list');
+            const categoryList = document.getElementById('category-list');
+            const goodList = document.getElementById('good-list');
+            const badList = document.getElementById('bad-list');
+            const modal = document.getElementById('restaurant-modal');
+            const modalOverlay = document.getElementById('modal-overlay');
+            const closeModalBtn = document.getElementById('close-modal-btn');
+
+            function init() {
+                bindNavigation();
+                bindTabSwitch();
+                bindLoginButton();
+                bindModalClose();
+                generateUniversityFilter();
+                generateCategories();
+                renderRestaurants();
+                renderMapMarkers();
+                renderReviews();
+            }
+
+            function bindModalClose() {
+                modalOverlay.addEventListener('click', closeRestaurantModal);
+                closeModalBtn.addEventListener('click', closeRestaurantModal);
+            }
+
+            function bindNavigation() {
+                const navMap = document.getElementById('nav-map');
+                const navDiscuss = document.getElementById('nav-discuss');
+                const navProfile = document.getElementById('nav-profile');
+
+                navMap.addEventListener('click', () => switchPage('map'));
+                navDiscuss.addEventListener('click', () => switchPage('discuss'));
+                navProfile.addEventListener('click', () => switchPage('profile'));
+            }
+
+            function switchPage(page) {
+                document.querySelectorAll('.nav-tab').forEach(tab => {
+                    tab.classList.remove('active');
+                    tab.classList.add('text-gray-400');
+                });
+                
+                const activeTab = document.getElementById(`nav-${page}`);
+                activeTab.classList.add('active');
+                activeTab.classList.remove('text-gray-400');
+
+                document.querySelectorAll('.page-content').forEach(p => p.classList.add('hidden'));
+                document.getElementById(`page-${page}`).classList.remove('hidden');
+            }
+
+            function bindTabSwitch() {
+                const tabGood = document.getElementById('tab-good');
+                const tabBad = document.getElementById('tab-bad');
+
+                tabGood.addEventListener('click', () => {
+                    tabGood.className = 'flex-1 py-2 px-3 rounded-xl text-sm font-semibold bg-gradient-to-r from-red-500 to-orange-500 text-white shadow-md flex items-center justify-center gap-1';
+                    tabBad.className = 'flex-1 py-2 px-3 rounded-xl text-sm font-semibold bg-gray-100 text-gray-600 flex items-center justify-center gap-1';
+                    goodList.classList.remove('hidden');
+                    badList.classList.add('hidden');
+                });
+
+                tabBad.addEventListener('click', () => {
+                    tabBad.className = 'flex-1 py-2 px-3 rounded-xl text-sm font-semibold bg-gradient-to-r from-gray-700 to-gray-900 text-white shadow-md flex items-center justify-center gap-1';
+                    tabGood.className = 'flex-1 py-2 px-3 rounded-xl text-sm font-semibold bg-gray-100 text-gray-600 flex items-center justify-center gap-1';
+                    badList.classList.remove('hidden');
+                    goodList.classList.add('hidden');
+                });
+            }
+
+            function bindLoginButton() {
+                const loginBtn = document.getElementById('login-btn');
+                loginBtn.addEventListener('click', () => {
+                    isLoggedIn = true;
+                    document.getElementById('login-section').classList.add('hidden');
+                    document.getElementById('user-section').classList.remove('hidden');
+                });
+            }
+
+            function generateUniversityFilter() {
+                universities.forEach(university => {
+                    const button = document.createElement('button');
+                    button.className = `px-3 py-1.5 rounded-full text-xs font-medium transition-all ${university === currentUniversity ? 'bg-gradient-to-r from-orange-500 to-red-500 text-white shadow-md' : 'bg-orange-50 text-orange-700'}`;
+                    button.textContent = university;
+                    button.addEventListener('click', () => {
+                        currentUniversity = university;
+                        document.querySelectorAll('#university-filter button').forEach(btn => {
+                            btn.className = 'px-3 py-1.5 rounded-full text-xs font-medium transition-all bg-orange-50 text-orange-700';
+                        });
+                        button.className = 'px-3 py-1.5 rounded-full text-xs font-medium transition-all bg-gradient-to-r from-orange-500 to-red-500 text-white shadow-md';
+                        currentUniversityName.textContent = university;
+                        renderRestaurants();
+                        renderMapMarkers();
+                    });
+                    universityFilter.appendChild(button);
+                });
+            }
+
+            function generateCategories() {
+                categories.forEach(cat => {
+                    const item = document.createElement('div');
+                    item.className = 'category-item flex-shrink-0 cursor-pointer';
+                    item.innerHTML = `
+                        <div class="w-12 h-12 rounded-xl bg-gradient-to-br ${cat.color} flex items-center justify-center mb-1 shadow-sm">
+                            <i class="fa-solid ${cat.icon} text-white text-base"></i>
+                        </div>
+                        <p class="text-xs text-center text-gray-600">${cat.name}</p>
+                    `;
+                    item.addEventListener('click', () => {
+                        currentCategory = currentCategory === cat.name ? null : cat.name;
+                        renderRestaurants();
+                        document.querySelectorAll('.category-item > div').forEach(el => {
+                            el.classList.remove('ring-2', 'ring-orange-400');
+                        });
+                        if (currentCategory) {
+                            item.querySelector('div').classList.add('ring-2', 'ring-orange-400');
+                        }
+                    });
+                    categoryList.appendChild(item);
+                });
+            }
+
+            function renderRestaurants() {
+                let filtered = restaurants.filter(r => r.university === currentUniversity);
+                if (currentCategory) {
+                    filtered = filtered.filter(r => r.category === currentCategory);
+                }
+                
+                restaurantCount.textContent = `${filtered.length}家`;
+                restaurantList.innerHTML = '';
+                
+                filtered.forEach(restaurant => {
+                    const card = document.createElement('div');
+                    card.className = 'restaurant-card bg-white border border-orange-50 rounded-xl p-3 shadow-sm flex items-start gap-3 cursor-pointer';
+                    card.innerHTML = `
+                        <div class="w-14 h-14 bg-gradient-to-br from-orange-100 to-amber-100 rounded-lg flex items-center justify-center text-orange-400 flex-shrink-0">
+                            <i class="fa-solid fa-utensils"></i>
+                        </div>
+                        <div class="flex-1 min-w-0">
+                            <div class="flex items-center justify-between">
+                                <h3 class="font-semibold text-gray-800 text-sm truncate">${restaurant.name}</h3>
+                                <div class="flex items-center gap-1 text-xs text-gray-600">
+                                    <i class="fa-solid fa-star text-yellow-500"></i> ${restaurant.rating}
+                                </div>
+                            </div>
+                            <p class="text-xs text-gray-500 mt-1">${restaurant.category} · ¥${restaurant.price}/人</p>
+                            <div class="flex items-center justify-between mt-2">
+                                <div class="flex items-center gap-2 text-xs text-gray-500">
+                                    <span><i class="fa-solid fa-location-dot text-orange-400"></i> ${restaurant.distance}m</span>
+                                </div>
+                                <div class="flex items-center gap-1">
+                                    ${restaurant.studentDiscount ? '<span class="bg-red-100 text-red-600 text-xs px-2 py-0.5 rounded-full">学生折扣</span>' : ''}
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                    card.addEventListener('click', () => openRestaurantModal(restaurant));
+                    restaurantList.appendChild(card);
+                });
+            }
+
+            function renderMapMarkers() {
+                const filtered = restaurants.filter(r => r.university === currentUniversity);
+                mapMarkers.innerHTML = '';
+                
+                const schoolMarker = document.createElement('div');
+                schoolMarker.className = 'absolute transform -translate-x-1/2 -translate-y-1/2 z-10';
+                schoolMarker.style.left = '50%';
+                schoolMarker.style.top = '50%';
+                schoolMarker.innerHTML = `
+                    <div class="bg-blue-500 text-white px-2 py-1 rounded-full text-xs font-medium shadow-md flex items-center gap-1">
+                        <i class="fa-solid fa-school"></i>
+                        ${currentUniversity}
+                    </div>
+                `;
+                mapMarkers.appendChild(schoolMarker);
+                
+                filtered.slice(0, 6).forEach((restaurant, index) => {
+                    const marker = document.createElement('div');
+                    marker.className = 'absolute transform -translate-x-1/2 -translate-y-full cursor-pointer map-marker-pin';
+                    marker.style.left = `${restaurant.mapX}%`;
+                    marker.style.top = `${restaurant.mapY}%`;
+                    marker.innerHTML = `
+                        <div class="bg-gradient-to-r from-orange-500 to-red-500 text-white w-5 h-5 rounded-full flex items-center justify-center text-xs font-bold shadow-md">
+                            ${index + 1}
+                        </div>
+                        <div class="w-0 h-0 border-l-3 border-r-3 border-t-4 border-l-transparent border-r-transparent border-t-orange-500 mx-auto"></div>
+                    `;
+                    marker.addEventListener('click', () => openRestaurantModal(restaurant));
+                    mapMarkers.appendChild(marker);
+                });
+            }
+
+            function openRestaurantModal(restaurant) {
+                selectedDishes = [];
+                modal.classList.remove('hidden');
+                
+                document.getElementById('modal-restaurant-name').textContent = restaurant.name;
+                document.getElementById('modal-rating').innerHTML = `<i class="fa-solid fa-star text-yellow-500"></i> ${restaurant.rating}`;
+                document.getElementById('modal-category').textContent = restaurant.category;
+                document.getElementById('modal-distance').innerHTML = `<i class="fa-solid fa-location-dot text-orange-400"></i> ${restaurant.distance}m`;
+                document.getElementById('modal-tags').textContent = restaurant.tags[0];
+                
+                const discountEl = document.getElementById('modal-discount');
+                if (restaurant.studentDiscount) {
+                    discountEl.classList.remove('hidden');
+                    discountEl.textContent = '学生折扣';
+                } else {
+                    discountEl.classList.add('hidden');
+                }
+                
+                document.getElementById('meituan-link').href = `https://www.meituan.com/s/${encodeURIComponent(restaurant.name)}`;
+                
+                renderDishes(restaurant.id);
+                updateTotalCalories();
+            }
+
+            function closeRestaurantModal() {
+                modal.classList.add('hidden');
+            }
+
+            function renderDishes(restaurantId) {
+                const dishList = document.getElementById('dish-list');
+                const restaurantDishes = dishes[restaurantId] || [];
+                dishList.innerHTML = '';
+                
+                restaurantDishes.forEach((dish, index) => {
+                    const card = document.createElement('div');
+                    card.className = 'dish-card bg-orange-50 rounded-xl p-3 flex items-center justify-between cursor-pointer';
+                    card.innerHTML = `
+                        <div class="flex-1">
+                            <h4 class="font-medium text-gray-800 text-sm">${dish.name}</h4>
+                            <div class="flex items-center gap-3 mt-1">
+                                <span class="text-orange-600 font-medium text-sm">¥${dish.price}</span>
+                                <span class="text-xs text-gray-500"><i class="fa-solid fa-fire-flame-curved text-orange-400"></i> ${dish.calories}千卡</span>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <button class="w-6 h-6 rounded-full bg-white shadow flex items-center justify-center text-gray-400 hover:text-orange-500" onclick="event.stopPropagation(); removeDish(${index}, ${dish.calories})">
+                                <i class="fa-solid fa-minus text-xs"></i>
+                            </button>
+                            <span class="w-6 text-center text-sm font-medium" id="dish-count-${index}">0</span>
+                            <button class="w-6 h-6 rounded-full bg-gradient-to-r from-orange-500 to-red-500 text-white shadow flex items-center justify-center" onclick="event.stopPropagation(); addDish(${index}, ${dish.calories})">
+                                <i class="fa-solid fa-plus text-xs"></i>
+                            </button>
+                        </div>
+                    `;
+                    dishList.appendChild(card);
+                });
+            }
+
+            window.addDish = function(index, calories) {
+                selectedDishes.push({ index, calories });
+                const countEl = document.getElementById(`dish-count-${index}`);
+                const currentCount = parseInt(countEl.textContent) || 0;
+                countEl.textContent = currentCount + 1;
+                updateTotalCalories();
+            };
+
+            window.removeDish = function(index, calories) {
+                const idx = selectedDishes.findIndex(d => d.index === index);
+                if (idx > -1) {
+                    selectedDishes.splice(idx, 1);
+                    const countEl = document.getElementById(`dish-count-${index}`);
+                    const currentCount = parseInt(countEl.textContent) || 0;
+                    countEl.textContent = Math.max(0, currentCount - 1);
+                    updateTotalCalories();
+                }
+            };
+
+            function updateTotalCalories() {
+                const total = selectedDishes.reduce((sum, d) => sum + d.calories, 0);
+                document.getElementById('total-calories').textContent = `${total} 千卡`;
+            }
+
+            function renderReviews() {
+                goodList.innerHTML = '';
+                badList.innerHTML = '';
+                
+                goodReviews.forEach(review => {
+                    goodList.appendChild(createReviewCard(review, true));
+                });
+                
+                badReviews.forEach(review => {
+                    badList.appendChild(createReviewCard(review, false));
+                });
+            }
+
+            function createReviewCard(review, isGood) {
+                const card = document.createElement('div');
+                card.className = `review-card bg-white border rounded-xl p-3 shadow-sm ${isGood ? 'border-green-100' : 'border-red-100'}`;
+                
+                let stars = '';
+                for (let i = 0; i < 5; i++) {
+                    stars += `<i class="fa-solid fa-star text-xs ${i < review.rating ? (isGood ? 'text-yellow-400' : 'text-red-400') : 'text-gray-300'}"></i>`;
+                }
+                
+                card.innerHTML = `
+                    <div class="flex items-center justify-between mb-2">
+                        <div class="flex items-center gap-2">
+                            <i class="fa-solid ${isGood ? 'fa-store text-green-500' : 'fa-store-slash text-red-500'}"></i>
+                            <span class="font-semibold text-gray-800 text-sm">${review.restaurant}</span>
+                        </div>
+                        <div class="flex gap-0.5">${stars}</div>
+                    </div>
+                    <p class="text-xs text-gray-600 mb-2">${review.content}</p>
+                    <div class="flex items-center justify-between text-xs text-gray-400">
+                        <span><i class="fa-solid fa-user-circle"></i> ${review.author} · ${review.date}</span>
+                        <span class="flex items-center gap-1"><i class="fa-solid fa-thumbs-up ${isGood ? 'text-green-500' : 'text-red-500'}"></i> ${review.likes}</span>
+                    </div>
+                `;
+                return card;
+            }
+
+            init();
+        })();
+    </script>
+</body>
+</html>
